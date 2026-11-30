@@ -13,8 +13,7 @@ export default function FormsPage() {
           Employee Forms
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Requests and reports for ORCA Rehab employees. Each form opens in a
-          new tab.
+          Requests and reports for ORCA Rehab employees.
         </p>
         <BrandAccent className="mt-4" />
       </header>

@@ -5,16 +5,26 @@ import {
   LifeBuoy,
   FileWarning,
   Laptop,
+  VenetianMask,
 } from "lucide-react";
 import type { PortalForm } from "@/types/portal";
 
 /**
- * Employee forms, each a link out to a Google Form. Cards on the dashboard
- * and /forms are generated from this list. To activate a form, paste its
- * Google Form URL into `href` — until then it renders as "Link coming soon"
- * rather than a broken link.
+ * Employee forms. Cards on the dashboard and /forms are generated from this
+ * list. Most link out to a Google Form — to activate one, paste its Google
+ * Form URL into `href`; until then it renders as "Link coming soon" rather
+ * than a broken link. A relative `href` (like the anonymous HR message form)
+ * opens in the portal instead of a new tab — see FormCard.
  */
 export const portalForms: PortalForm[] = [
+  {
+    id: "anonymous-hr-message",
+    name: "Message HR Anonymously",
+    description: "Share feedback or a concern with HR without identifying yourself.",
+    href: "/forms/hr-message",
+    icon: VenetianMask,
+    accent: "gold",
+  },
   {
     id: "technical-readiness",
     name: "Technical Readiness",

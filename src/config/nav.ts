@@ -10,6 +10,7 @@ import {
   CalendarDays,
   Building2,
   HardDrive,
+  MessageSquareWarning,
 } from "lucide-react";
 import type { NavItem } from "@/types/portal";
 
@@ -29,6 +30,13 @@ export const primaryNav: NavItem[] = [
     label: "Applicants",
     href: "/hr/applicants",
     icon: UserSearch,
+    allowedRoles: ["HR", "ADMIN"],
+  },
+  {
+    id: "hr-messages",
+    label: "HR Messages",
+    href: "/hr/messages",
+    icon: MessageSquareWarning,
     allowedRoles: ["HR", "ADMIN"],
   },
 ];
