@@ -32,6 +32,15 @@ export function canManageApplicants(user: OrcaUser | null | undefined): boolean 
 }
 
 /**
+ * Anonymous employee messages to HR (/hr/messages): HR_LEAD only — deliberately narrower than
+ * canManageApplicants. Not HR, not ADMIN: the point of this role is that viewing (and being
+ * notified about) these messages doesn't follow the broader HR/ADMIN group.
+ */
+export function canManageHrMessages(user: OrcaUser | null | undefined): boolean {
+  return hasRole(user, "HR_LEAD");
+}
+
+/**
  * Whether `user` may see/open `app`. This only gates the dashboard/apps UI
  * — it is not a substitute for the destination application enforcing its
  * own access control once it has a real integration.

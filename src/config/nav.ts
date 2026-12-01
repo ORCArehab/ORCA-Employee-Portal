@@ -37,6 +37,6 @@ export const primaryNav: NavItem[] = [
     label: "HR Messages",
     href: "/hr/messages",
     icon: MessageSquareWarning,
-    allowedRoles: ["HR", "ADMIN"],
+    allowedRoles: ["HR_LEAD"],
   },
 ];

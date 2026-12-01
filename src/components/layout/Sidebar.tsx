@@ -16,6 +16,7 @@ const ROLE_LABELS: Record<PortalRole, string> = {
   IT: "IT",
   HR: "HR",
   HIM: "HIM",
+  HR_LEAD: "HR Lead",
 };
 
 export function Sidebar({

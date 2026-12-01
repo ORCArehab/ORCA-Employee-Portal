@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Archive, ArchiveRestore, Mail, MailOpen } from "lucide-react";
 import { BrandAccent } from "@/components/ui/BrandAccent";
-import { requireHrUser } from "@/lib/hrAccess";
+import { requireHrLeadUser } from "@/lib/hrAccess";
 import { listHrMessages, type HrMessage } from "@/lib/hrMessages";
 import { HR_MESSAGE_CATEGORY_LABELS, HR_MESSAGE_CATEGORY_STYLES } from "@/lib/hrMessageCategories";
 import { archiveHrMessage, markHrMessageRead } from "./actions";
@@ -70,7 +70,7 @@ function MessageCard({ message }: { message: HrMessage }) {
 export default async function HrMessagesPage({
   searchParams,
 }: PageProps<"/hr/messages">) {
-  await requireHrUser();
+  await requireHrLeadUser();
   const params = await searchParams;
   const showArchived = params.view === "archived";
 
