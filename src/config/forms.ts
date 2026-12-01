@@ -21,11 +21,9 @@ export const portalForms: PortalForm[] = [
     id: "anonymous-hr-message",
     name: "Message HR Anonymously",
     description: "Share feedback or a concern with HR without identifying yourself.",
+    href: "/forms/hr-message",
     icon: VenetianMask,
     accent: "gold",
-    // Waiting on the ORCA Careers API's hr-messages endpoints to reach production
-    // (currently on the API's `dev` branch only). Re-add once that's deployed.
-    // href: "/forms/hr-message",
   },
   {
     id: "technical-readiness",
