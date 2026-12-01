@@ -105,8 +105,8 @@ Employee → /sign-in → Continue with Google → Google authenticates
 An authenticated Google account that isn't part of the Workspace domain
 never gets a session — it's redirected to `/access-denied` instead.
 
-**People and roles live in the ORCA API** (the ORCA Careers API service),
-shared with the onboarding app. After the domain check, the signIn callback
+**People and roles live in the ORCA API** (the ORCA Backend API, shared by
+every ORCA app; see **Shared backend** below). After the domain check, the signIn callback
 sends Google's ID token to the API, which verifies it again and returns the
 person's roles and an API **user token**. That token stays in the encrypted
 session cookie only — it's never copied into the session the browser can
@@ -118,15 +118,16 @@ Sessions re-fetch roles every 10 minutes (`ROLE_REFRESH_INTERVAL_MS` in
 deactivated is signed out at the next refresh. Sign-in fails closed with a
 specific message on `/access-denied` if the API refuses or can't be reached.
 
-**Managing roles**: admins use **People & Roles** (`/admin/people`) to grant
-roles, add someone before their first sign-in, or turn off access. The first
-admins are seeded by the API's `BOOTSTRAP_ADMIN_EMAILS`.
+**Managing roles**: admins do this in **ORCA Admin**, as an employee's Access
+on their profile (or under Employees → Accounts without a record). The
+portal's old `/admin/people` page now redirects there. The first admins are
+seeded by the API's `BOOTSTRAP_ADMIN_EMAILS`.
 
 Without `CAREERS_API_URL`/`CAREERS_API_KEY` (local development), roles fall
 back to `ADMIN_EMAILS` / `HR_EMAILS` / `PROVIDER_EMAILS` and HR/admin pages
 show "not configured".
 
-**Roles**: every active account is an employee; `ADMIN`, `HR`, `IT`,
+**Roles**: every active account is an employee; `ADMIN`, `HR`, `HIM`, `IT`,
 `PROVIDER`, `SCRIBE` grant more (`src/types/user.ts`, mirroring the API's
 `roles` table). A person can hold several. Gate access with the helpers in
 `src/lib/permissions.ts` (`canAccessApp`, `isAdmin`,
@@ -147,6 +148,35 @@ See `.env.example` for required environment variables and the setup
 instructions given alongside this codebase for exact Google Cloud/Workspace
 configuration steps.
 
+## Shared backend: ORCA Backend API
+
+ORCA's apps share one backend, the **ORCA Backend API** (`ORCA_Backend_API` on the Desktop; repo `ORCArehab/ORCA_Careers_API`; Cloud Run service `orca-careers-api`). Its README is the full reference. This is the part every app needs to know.
+
+- **What it is.** A Node/TypeScript API on **Google Cloud Run**, with data in **Cloud SQL (PostgreSQL)** and résumés in a private **Cloud Storage** bucket. It's the single source of truth for job applications, people and roles, staff and facility records, facility contacts and hospital logins, the provider schedule (and its QuickBooks Time sync), employee documents, the operations dashboard, anonymous HR messages and ORCA AI. Apps don't keep their own copies of this data and never connect to its database.
+- **Server to server only.** No browser ever calls it. Each app calls it from its own server with **its own API key** (`Authorization: Bearer <key>`). Keys are never `NEXT_PUBLIC_`/`VITE_` variables, and no two apps may share one (the API refuses to start if they do).
+- **Signing in.** Each app signs staff in with Google itself, then sends the Google ID token to `POST /v1/identity/sessions`. The API checks it (signature, an OAuth client listed in its `GOOGLE_CLIENT_IDS`, verified email on the `orcarehab.com` Workspace), creates the person on their first sign-in, and returns their roles plus a **user token**. The app keeps that token server-side and sends it as `x-orca-user-token`, with its key, on every later call. A token only works with the key of the app it was issued to. Tokens last 8 hours and are renewed with `POST /v1/identity/sessions/refresh`, up to 24 hours after the Google sign-in. A 401 means "signed out".
+- **Roles.** `ADMIN`, `HR`, `HIM`, `IT`, `PROVIDER`, `SCRIBE`. Someone with no roles is still an employee. Roles and active status are read from the database **on every request**, so granting, revoking or deactivating takes effect in every app at once. Roles are managed in **ORCA Admin** (an employee's Access on their profile; the portal's old `/admin/people` redirects there). The first admins come from the API's `BOOTSTRAP_ADMIN_EMAILS`. The API enforces permissions itself (`src/permissions.ts`); an app's own role checks only decide what to show.
+- **Who may call what:**
+
+  | App | API key (in the API) | Can do |
+  | --- | --- | --- |
+  | Public website (`ORCA_Rehab_Website`) | `WEBSITE_API_KEY` | Read a job's application form; submit an application. No sign-in. |
+  | Employee portal (`ORCA_Portal`) | `PORTAL_API_KEY` + user token | Sign-in; HR applicants and anonymous HR messages (HR/ADMIN); organization data (`/v1/org`, under each role's permissions; the portal reads staff and facilities); a provider's own schedule, facilities and hospital logins (`/v1/schedule/me`, `/v1/my`) |
+  | Onboarding (`ORCA_Rehab_Onboarding`) | `ONBOARDING_API_KEY` + user token | Sign-in and roles only |
+  | NOVA (`NOVA`) | `NOVA_API_KEY` + user token | Sign-in and roles; read staff, facilities, assignments and supervision (`/v1/org`, GET only) |
+  | ORCA Admin (`ORCA_Admin_Board`) | `ADMIN_API_KEY` + user token | Sign-in; people and roles; edit staff and facilities; schedule, QuickBooks Time, schedule imports; employee documents; credentialing and hospital logins; operations dashboard; ORCA AI |
+
+- **Running it locally.** No Google Cloud access needed: `cd ORCA_Backend_API && cp .env.example .env.local && npm install && npm run dev` serves `http://localhost:8080` with an embedded Postgres. Point this app at it and give it the same key value the API's `.env.local` has for this app.
+- **Adding a feature.** New data or actions go into the API as a route with a permission check and an audit record, then this app calls it from its server. Deploy the API first (migrations run as a separate Cloud Run job, before the code that needs them), then the app.
+
+### In this app
+
+- **Key:** `CAREERS_API_URL` and `CAREERS_API_KEY` (= `PORTAL_API_KEY` in the API). This app's `GOOGLE_CLIENT_ID` must be listed in the API's `GOOGLE_CLIENT_IDS` (a bare ID). ORCA Admin signs in through this same OAuth client.
+- **Client:** `src/lib/orcaApi.ts` sends the key and the signed-in person's user token (kept in the encrypted session cookie, never in the session the browser reads). Sign-in, refresh and roles: `src/lib/userRepository.ts`.
+- **Calls:** `/v1/identity` (sign-in, refresh); `/v1/hr` (HR → Applicants, `src/lib/careersApi.ts`); `/v1/hr-messages` (HR → Messages) and `POST /v1/my/hr-messages` (Forms → anonymous message to HR, `src/lib/hrMessages.ts`); `/v1/org/staff` and `/v1/org/facilities` (Directory, Facilities); `/v1/schedule/me` and `/v1/my/facilities`, `/v1/my/facility-access` (provider pages, `src/lib/provider/`).
+- **The portal never sends a staff id** for "my" data: the API finds the provider's staff record through their sign-in account, which admins link in ORCA Admin.
+- **Without the API** (local development), roles come from `ADMIN_EMAILS` / `HR_EMAILS` / `PROVIDER_EMAILS` and the pages that need the API say "not configured".
+
 ## Operations dashboard (admins)
 
 The operations dashboard (provider documentation, scribe production) is its own app, **ORCA Admin**
@@ -166,8 +196,9 @@ were sampled directly from the logo.
 
 ## Not implemented yet (by design)
 
-- **A real database.** See **Authentication** above — `UserRepository` is
-  the seam for when one exists.
+- **A database of its own.** By design: employee, role, schedule and
+  facility data live in the ORCA Backend API (see **Shared backend**), and
+  `UserRepository` is the seam to it.
 - **Audit/security logging.** `src/auth.ts` has clearly marked
   `TODO(audit-log)` spots (sign-in, sign-out, access-denied) that currently
   just `console.log`/`console.warn` — swap for a real log store later.
