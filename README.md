@@ -230,6 +230,26 @@ to a staff record yet sees a note saying so. Links are made in ORCA Admin.
   after 30 seconds. Every change is stamped with who, when and "portal", and ORCA Admin shows
   those stamps on the facility page.
 
+## HR documents (pilot)
+
+**HR Documents** (`/hr-documents`) lets an employee upload a license (PDF) and view it later, once HR
+approves. It appears in the sidebar for every active employee only when `NEXT_PUBLIC_HR_DOCS_ENABLED=true`
+(local pilot). The documents live on a private service, `orca-hr-docs`, on ORCA's office server at
+`https://hr-pilot.orca.internal:8443` (`NEXT_PUBLIC_HR_DOCS_URL`), reachable **only over the ORCA
+WireGuard VPN**. That service is not the ORCA Backend API.
+
+- **The browser talks to the service directly** (`src/lib/hrDocs/client.ts`, `fetch` with the service's
+  own cookie). Uploads, the list, access requests and views never pass through this app's server, Vercel
+  or the ORCA API. A view opens `…/v1/grants/{id}/view` in a new tab.
+- **States the page shows:** not on the VPN (or the certificate isn't trusted), origin refused (setup),
+  signed out of the service, awaiting HR approval, approved with a countdown to expiry, and expired or
+  denied with **Request again**. The logic is in `src/lib/hrDocs/model.ts`, with tests.
+- **Sign-in handoff:** the service sends the browser to `GET /hr-documents/handoff?state=…`. This server
+  asks the ORCA API (`POST /v1/identity/handoffs`, audience `hrdocs`) for a single-use, 60-second code and
+  303s to the service's `/v1/auth/callback`. The user token and API key stay on the server.
+- **Browser:** the service's session cookie is `SameSite=None`, and calls from `localhost` are
+  cross-site, so this pilot works in Chrome. Safari and Firefox block those cookies.
+
 ## Directory and Facilities
 
 Both pages read the ORCA API on every visit, never cached: `/v1/org/staff` and
