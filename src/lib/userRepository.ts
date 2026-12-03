@@ -37,7 +37,7 @@ export interface UserRepository {
   refresh(session: ApiSession, current: OrcaUser): Promise<RefreshOutcome>;
 }
 
-interface ApiPerson {
+export interface ApiPerson {
   id: string;
   email: string;
   name: string | null;
@@ -47,13 +47,13 @@ interface ApiPerson {
   createdAt: string;
 }
 
-interface ApiSessionResponse {
+export interface ApiSessionResponse {
   person: ApiPerson;
   token: string;
   expiresAt: string;
 }
 
-function toOrcaUser(person: ApiPerson, googleSubjectId: string, fallbackImage: string | null): OrcaUser {
+export function toOrcaUser(person: ApiPerson, googleSubjectId: string, fallbackImage: string | null): OrcaUser {
   return {
     id: person.id,
     googleSubjectId,
@@ -68,7 +68,7 @@ function toOrcaUser(person: ApiPerson, googleSubjectId: string, fallbackImage: s
   };
 }
 
-function toApiSession(response: ApiSessionResponse): ApiSession {
+export function toApiSession(response: ApiSessionResponse): ApiSession {
   return { token: response.token, expiresAt: response.expiresAt, refreshedAt: Date.now() };
 }
 

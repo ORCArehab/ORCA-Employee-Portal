@@ -9,6 +9,9 @@ function messageForError(error: string | undefined): string {
   if (error === "AccessDenied") {
     return "Your Google account isn't part of the ORCA Rehab organization, so it can't access this portal. If this seems wrong, contact IT.";
   }
+  if (error === "CredentialsSignin") {
+    return "Pilot sign-in refused: that isn't an active synthetic pilot account, or the pilot ORCA API couldn't be reached.";
+  }
   if (error === "AccountDisabled") {
     return "Your ORCA Rehab portal access has been turned off. If this seems wrong, contact IT.";
   }

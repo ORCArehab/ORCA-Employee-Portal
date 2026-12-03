@@ -1,4 +1,8 @@
 import type { NextConfig } from "next";
+import { assertNoPilotInProductionBuild } from "./src/lib/pilotSignInGate";
+
+// HR docs pilot sign-in is local-only: refuse to build or start for production with its flag set.
+assertNoPilotInProductionBuild(process.env);
 
 const nextConfig: NextConfig = {
   turbopack: {

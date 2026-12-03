@@ -247,6 +247,12 @@ WireGuard VPN**. That service is not the ORCA Backend API.
 - **Sign-in handoff:** the service sends the browser to `GET /hr-documents/handoff?state=…`. This server
   asks the ORCA API (`POST /v1/identity/handoffs`, audience `hrdocs`) for a single-use, 60-second code and
   303s to the service's `/v1/auth/callback`. The user token and API key stay on the server.
+- **Pilot sign-in (local only):** with `HRDOCS_PILOT_SIGNIN=true`, a loopback `CAREERS_API_URL` (the
+  pilot ORCA Backend API on this Mac) and a non-production `next dev`, the sign-in page also offers a
+  "HR docs pilot" form for synthetic `@hrpilot.test` people (no Google). The API's DEV-ONLY
+  `POST /dev/identity/sessions` returns a normal user token, so roles, refresh and the handoff run
+  unchanged. Every condition is checked in `src/lib/pilotSignInGate.ts` (tests alongside), and
+  `next.config.ts` fails a production build or start with the flag set.
 - **Browser:** the service's session cookie is `SameSite=None`, and calls from `localhost` are
   cross-site, so this pilot works in Chrome. Safari and Firefox block those cookies.
 
