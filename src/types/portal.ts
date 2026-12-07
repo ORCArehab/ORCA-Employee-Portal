@@ -91,6 +91,8 @@ export interface NavItem {
    * control — the page itself must also check (see src/lib/permissions.ts).
    */
   allowedRoles?: PortalRole[];
+  /** Hidden from inactive accounts (the shell can still render for them). */
+  activeOnly?: boolean;
 }
 
 export interface Announcement {

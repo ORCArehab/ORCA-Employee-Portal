@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { HrDocuments } from "@/components/hrDocs/HrDocuments";
+import { HrDocsConfigError, HrDocuments } from "@/components/hrDocs/HrDocuments";
 import { BrandAccent } from "@/components/ui/BrandAccent";
 import { getCurrentUser } from "@/lib/auth";
-import { hrDocsBaseUrl, isHrDocsEnabled } from "@/lib/hrDocs/config";
+import { hrDocsServiceBase, isHrDocsEnabled } from "@/lib/hrDocs/config";
 import { isActiveUser } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "HR Documents" };
@@ -23,6 +23,7 @@ export default async function HrDocumentsPage({ searchParams }: PageProps<"/hr-d
   if (!user) redirect("/sign-in");
   if (!isActiveUser(user) || !isHrDocsEnabled()) notFound();
   const { signin } = await searchParams;
+  const base = hrDocsServiceBase();
 
   return (
     <div>
@@ -35,10 +36,14 @@ export default async function HrDocumentsPage({ searchParams }: PageProps<"/hr-d
         </p>
         <BrandAccent className="mt-4" />
       </header>
-      <HrDocuments
-        baseUrl={hrDocsBaseUrl()}
-        signInNotice={typeof signin === "string" ? (SIGN_IN_NOTICES[signin] ?? null) : null}
-      />
+      {base.ok ? (
+        <HrDocuments
+          baseUrl={base.baseUrl}
+          signInNotice={typeof signin === "string" ? (SIGN_IN_NOTICES[signin] ?? null) : null}
+        />
+      ) : (
+        <HrDocsConfigError message={base.error} />
+      )}
     </div>
   );
 }

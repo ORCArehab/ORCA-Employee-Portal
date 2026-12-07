@@ -7,8 +7,10 @@ import {
   connectionFromProbe,
   documentState,
   formatCountdown,
+  formatDateTime,
   parseDocuments,
-  resolveBaseUrl,
+  parseServiceBase,
+  serviceUrl,
   viewUrl,
 } from "./model";
 
@@ -16,11 +18,24 @@ const NOW = Date.parse("2026-12-02T12:00:00Z");
 const STATE = "A".repeat(43);
 
 describe("HR documents: service address", () => {
-  it("defaults to the private service and refuses anything that isn't https", () => {
-    expect(resolveBaseUrl(undefined)).toBe(DEFAULT_HR_DOCS_URL);
-    expect(resolveBaseUrl("https://hr-pilot.orca.internal:8443/")).toBe("https://hr-pilot.orca.internal:8443");
-    expect(resolveBaseUrl("http://hr-pilot.orca.internal:8443")).toBe(DEFAULT_HR_DOCS_URL);
-    expect(resolveBaseUrl("not a url")).toBe(DEFAULT_HR_DOCS_URL);
+  it("defaults to the private service only when unset", () => {
+    expect(parseServiceBase(undefined)).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
+    expect(parseServiceBase("  ")).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
+    expect(parseServiceBase("https://hr-pilot.orca.internal:8443/")).toEqual({ ok: true, baseUrl: "https://hr-pilot.orca.internal:8443" });
+    expect(parseServiceBase("https://other.example.test")).toEqual({ ok: true, baseUrl: "https://other.example.test" });
+  });
+
+  it("treats a set-but-invalid address as a configuration error, never a fallback", () => {
+    for (const value of ["http://hr-pilot.orca.internal:8443", "not a url", "https://hr-pilot.orca.internal:8443/api", "https://h.test/?x=1", "https://h.test/#f", "https://u:p@h.test"]) {
+      const base = parseServiceBase(value);
+      expect(base.ok).toBe(false);
+    }
+  });
+
+  it("builds every service URL the same way", () => {
+    expect(serviceUrl(DEFAULT_HR_DOCS_URL, "/v1/me")).toBe("https://hr-pilot.orca.internal:8443/v1/me");
+    expect(serviceUrl(DEFAULT_HR_DOCS_URL, "/v1/auth/sign-in", { via: "portal" })).toBe("https://hr-pilot.orca.internal:8443/v1/auth/sign-in?via=portal");
+    expect(() => serviceUrl(DEFAULT_HR_DOCS_URL, "v1/me")).toThrow();
   });
 
   it("builds the view URL on the service's own origin", () => {
@@ -48,6 +63,12 @@ describe("HR documents: document state", () => {
   it("doesn't offer a view for an approval without a grant or expiry", () => {
     expect(documentState(approved(null), NOW).kind).toBe("pending");
     expect(documentState(approved("2026-12-02T12:04:05Z", null), NOW).kind).toBe("pending");
+  });
+
+  it("shows a dash for missing or invalid dates", () => {
+    expect(formatDateTime(null)).toBe("—");
+    expect(formatDateTime("not a date")).toBe("—");
+    expect(formatDateTime("2026-12-02T20:00:00Z")).toMatch(/Dec 2, 2026/);
   });
 
   it("formats the countdown", () => {
@@ -86,7 +107,8 @@ describe("HR documents: connection", () => {
     expect(connectionFromProbe(403, null).kind).toBe("deactivated");
     expect(connectionFromProbe(200, { display_name: "Test Person", active: false }).kind).toBe("deactivated");
     expect(connectionFromProbe(200, { display_name: "Test Person", csrf_token: "c" })).toEqual({ kind: "ready", displayName: "Test Person", csrfToken: "c" });
-    expect(connectionFromProbe(502, null).kind).toBe("unreachable");
+    expect(connectionFromProbe(502, null)).toEqual({ kind: "service-error", status: 502 });
+    expect(connectionFromProbe(500, null).kind).toBe("service-error");
   });
 });
 
@@ -172,9 +194,92 @@ describe("HR documents: every browser request goes to the private service", () =
     expect((await client.probe()).kind).toBe("refused");
   });
 
+  const READY = {
+    "GET /v1/health": { status: 200, body: { ok: true } },
+    "GET /v1/me": { status: 200, body: { display_name: "Test", csrf_token: "csrf" } },
+  };
+
   it("explains the service's upload refusals", async () => {
-    const { fetchImpl } = recorder({ "POST /v1/documents": { status: 413, body: { error: "too_large" } } });
+    const { fetchImpl } = recorder({ ...READY, "POST /v1/documents": { status: 413, body: { error: "too_large" } } });
     const client = createHrDocsClient(DEFAULT_HR_DOCS_URL, fetchImpl);
+    await client.probe();
     await expect(client.upload(new File(["x"], "a.pdf"))).rejects.toThrow(/10 MB/);
+  });
+
+  it("counts a non-ok /v1/health or a timeout as unreachable, and a /v1/me 5xx as a service error", async () => {
+    expect((await createHrDocsClient(DEFAULT_HR_DOCS_URL, recorder({ "GET /v1/health": { status: 502, body: {} } }).fetchImpl).probe()).kind).toBe("unreachable");
+    const aborting = createHrDocsClient(DEFAULT_HR_DOCS_URL, async () => {
+      throw new DOMException("aborted", "AbortError");
+    });
+    expect((await aborting.probe()).kind).toBe("unreachable");
+    const meTimesOut = createHrDocsClient(DEFAULT_HR_DOCS_URL, async (input) => {
+      if (input.endsWith("/v1/health")) return new Response("{}", { status: 200 });
+      throw new DOMException("aborted", "AbortError");
+    });
+    expect((await meTimesOut.probe()).kind).toBe("unreachable");
+    const fiveHundred = recorder({ "GET /v1/health": { status: 200, body: {} }, "GET /v1/me": { status: 503, body: {} } });
+    expect(await createHrDocsClient(DEFAULT_HR_DOCS_URL, fiveHundred.fetchImpl).probe()).toEqual({ kind: "service-error", status: 503 });
+  });
+
+  it("gives each probe request its own abort signal", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const client = createHrDocsClient(DEFAULT_HR_DOCS_URL, async (input, init) => {
+      signals.push(init?.signal);
+      return new Response(JSON.stringify(input.endsWith("/v1/me") ? { csrf_token: "c" } : { ok: true }), { status: 200 });
+    });
+    await client.probe();
+    expect(signals).toHaveLength(2);
+    expect(signals[0]).not.toBe(signals[1]);
+  });
+
+  it("never sends a POST without a CSRF token: re-probes once, then asks to sign in again", async () => {
+    const { calls, fetchImpl } = recorder({ "GET /v1/health": { status: 200, body: {} }, "GET /v1/me": { status: 401, body: { error: "not_signed_in" } } });
+    const client = createHrDocsClient(DEFAULT_HR_DOCS_URL, fetchImpl);
+    await expect(client.requestAccess("d1", "key-12345678")).rejects.toMatchObject({ status: 401, message: /Sign in again/ });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    expect(calls.filter((c) => c.path === "/v1/me")).toHaveLength(1);
+  });
+
+  it("re-probes for a token before the first POST when it has none yet", async () => {
+    const { calls, fetchImpl } = recorder({ ...READY, "POST /v1/documents/d1/requests": { status: 201, body: { request_id: "r1" } } });
+    await createHrDocsClient(DEFAULT_HR_DOCS_URL, fetchImpl).requestAccess("d1", "key-12345678");
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /v1/health", "GET /v1/me", "POST /v1/documents/d1/requests"]);
+    expect(calls[2].headers).toContain("X-CSRF-Token");
+  });
+
+  it("keeps the CSRF token when a later probe merely fails", async () => {
+    let up = true;
+    const calls: string[][] = [];
+    const client = createHrDocsClient(DEFAULT_HR_DOCS_URL, async (input, init) => {
+      const path = new URL(input).pathname;
+      calls.push(Object.keys((init?.headers as Record<string, string>) ?? {}));
+      if (!up && path === "/v1/health") throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(path === "/v1/me" ? { csrf_token: "c" } : { request_id: "r1" }), { status: 200 });
+    });
+    await client.probe();
+    up = false;
+    expect((await client.probe()).kind).toBe("unreachable");
+    up = true;
+    await client.requestAccess("d1", "key-12345678");
+    expect(calls.at(-1)).toContain("X-CSRF-Token");
+  });
+
+  it("reports a 401 during an action as status 401 (the page shows sign-in)", async () => {
+    const { fetchImpl } = recorder({ ...READY, "POST /v1/documents/d1/requests": { status: 401, body: { error: "not_signed_in" } } });
+    const client = createHrDocsClient(DEFAULT_HR_DOCS_URL, fetchImpl);
+    await client.probe();
+    await expect(client.requestAccess("d1", "key-12345678")).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe("HR documents: navigation", () => {
+  it("hides active-only links from inactive accounts", async () => {
+    const { isNavItemVisible } = await import("@/lib/permissions");
+    const base = { id: "p", googleSubjectId: "g", email: "e@example.test", name: "n", image: null, roles: [], createdAt: "", updatedAt: "" };
+    expect(isNavItemVisible({ ...base, active: true }, { activeOnly: true })).toBe(true);
+    expect(isNavItemVisible({ ...base, active: false }, { activeOnly: true })).toBe(false);
+    expect(isNavItemVisible({ ...base, active: false }, {})).toBe(true);
+    expect(isNavItemVisible({ ...base, active: true, roles: ["HR"] }, { allowedRoles: ["HR"] })).toBe(true);
+    expect(isNavItemVisible({ ...base, active: true }, { allowedRoles: ["HR"] })).toBe(false);
   });
 });

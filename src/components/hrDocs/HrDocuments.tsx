@@ -7,6 +7,7 @@ import {
   checkUpload,
   documentState,
   formatCountdown,
+  formatDateTime,
   viewUrl,
   type Connection,
   type DocumentState,
@@ -14,6 +15,8 @@ import {
 } from "@/lib/hrDocs/model";
 
 const PENDING_POLL_MS = 10_000;
+
+const SIGNED_OUT: Connection = { kind: "signed-out" };
 
 /**
  * The employee's HR documents (licenses). Everything here runs in the browser and talks straight to
@@ -27,28 +30,77 @@ export function HrDocuments({ baseUrl, signInNotice }: { baseUrl: string; signIn
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
-  const refresh = useCallback(async () => {
-    const c = await client.probe();
-    setConnection(c);
-    if (c.kind !== "ready") {
-      setDocs(null);
-      return;
-    }
-    try {
-      setDocs(await client.listDocuments());
-      setError(null);
-    } catch (e) {
-      setError(e instanceof HrDocsError ? e.message : "Your documents couldn't be loaded.");
-    }
-  }, [client]);
+  // Each refresh gets a sequence number; only the latest may write state. Background refreshes are
+  // skipped while one is in flight; refreshes after an action ("force") supersede it.
+  const seq = useRef(0);
+  const inFlight = useRef(false);
+
+  const signedOut = useCallback(() => {
+    seq.current += 1; // anything still in flight is now stale
+    inFlight.current = false;
+    setConnection(SIGNED_OUT);
+    setDocs(null);
+  }, []);
+
+  const refresh = useCallback(
+    async (force = false) => {
+      if (inFlight.current && !force) return;
+      const mine = ++seq.current;
+      inFlight.current = true;
+      setNow(Date.now());
+      try {
+        const c = await client.probe();
+        if (mine !== seq.current) return;
+        setConnection(c);
+        if (c.kind !== "ready") {
+          setDocs(null);
+          return;
+        }
+        try {
+          const list = await client.listDocuments();
+          if (mine !== seq.current) return;
+          setNow(Date.now());
+          setDocs(list);
+          setError(null);
+        } catch (e) {
+          if (mine !== seq.current) return;
+          if (e instanceof HrDocsError && e.status === 401) return signedOut();
+          setError(e instanceof HrDocsError ? e.message : "Your documents couldn't be loaded.");
+        }
+      } finally {
+        if (mine === seq.current) inFlight.current = false;
+      }
+    },
+    [client, signedOut],
+  );
+
+  /** Runs an action; a 401 moves the page to signed-out (so Sign in appears), then the error is shown. */
+  const act = useCallback(
+    async (action: () => Promise<void>) => {
+      try {
+        await action();
+      } catch (e) {
+        if (e instanceof HrDocsError && e.status === 401) signedOut();
+        throw e;
+      }
+      await refresh(true);
+    },
+    [refresh, signedOut],
+  );
 
   useEffect(() => {
-    // Initial load: probe the service and fetch the list. setState happens after the awaits.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refresh();
+    // Initial load: probe the service and fetch the list.
+    void refresh(true);
     const onFocus = () => void refresh();
+    const onVisible = () => {
+      if (!document.hidden) void refresh();
+    };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refresh]);
 
   const states = useMemo(
@@ -58,7 +110,7 @@ export function HrDocuments({ baseUrl, signInNotice }: { baseUrl: string; signIn
   const anyPending = states.some(([, s]) => s.kind === "pending");
   const anyApproved = states.some(([, s]) => s.kind === "approved");
 
-  // Countdown tick while something is open; poll while something is waiting for HR.
+  // Countdown tick while something is open; poll while something is waiting for HR (not while hidden).
   useEffect(() => {
     if (!anyApproved) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -66,43 +118,49 @@ export function HrDocuments({ baseUrl, signInNotice }: { baseUrl: string; signIn
   }, [anyApproved]);
   useEffect(() => {
     if (!anyPending) return;
-    const t = setInterval(() => void refresh(), PENDING_POLL_MS);
+    const t = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, PENDING_POLL_MS);
     return () => clearInterval(t);
   }, [anyPending, refresh]);
 
   // When a countdown runs out, ask the service for the real state.
   const hadApproved = useRef(false);
   useEffect(() => {
-    if (hadApproved.current && !anyApproved) void refresh();
+    if (hadApproved.current && !anyApproved) void refresh(true);
     hadApproved.current = anyApproved;
   }, [anyApproved, refresh]);
 
   return (
     <div className="space-y-6">
       {signInNotice && <Notice tone="warn">{signInNotice}</Notice>}
-      <ConnectionPanel connection={connection} baseUrl={baseUrl} signInUrl={client.signInUrl(currentPageUrl())} onRetry={refresh} />
+      <ConnectionPanel connection={connection} signInUrl={client.signInUrl(currentPageUrl())} onRetry={() => void refresh(true)} />
 
       {connection.kind === "ready" && (
         <>
-          <UploadForm
-            onUpload={async (file, label) => {
-              await client.upload(file, label);
-              await refresh();
-            }}
-          />
+          <UploadForm onUpload={(file, label) => act(() => client.upload(file, label))} />
           {error && <Notice tone="warn">{error}</Notice>}
           <DocumentList
             states={states}
             loading={docs === null && !error}
             baseUrl={baseUrl}
-            onRequest={async (documentId, key) => {
-              await client.requestAccess(documentId, key);
-              await refresh();
-            }}
+            onRequest={(documentId, key) => act(() => client.requestAccess(documentId, key))}
           />
         </>
       )}
     </div>
+  );
+}
+
+/** Shown instead of the page when NEXT_PUBLIC_HR_DOCS_URL is set but invalid. */
+export function HrDocsConfigError({ message }: { message: string }) {
+  return (
+    <section className="rounded-2xl border border-orca-gold-500/40 bg-orca-gold-050 p-5" data-testid="hrdocs-config-error" role="alert">
+      <p className="flex items-center gap-2 text-sm font-semibold text-orca-navy-900">
+        <ShieldAlert className="h-4 w-4 text-orca-gold-500" aria-hidden="true" /> HR documents isn&apos;t set up correctly
+      </p>
+      <p className="mt-2 text-sm text-muted-foreground">{message} This is a setup problem: tell IT.</p>
+    </section>
   );
 }
 
@@ -113,16 +171,13 @@ function currentPageUrl(): string {
 
 function ConnectionPanel({
   connection,
-  baseUrl,
   signInUrl,
   onRetry,
 }: {
   connection: Connection;
-  baseUrl: string;
   signInUrl: string;
   onRetry: () => void;
 }) {
-  const host = new URL(baseUrl).host;
   const retry = (
     <button type="button" onClick={onRetry} className={buttonQuiet} data-testid="hrdocs-retry">
       <RefreshCw className="h-4 w-4" aria-hidden="true" /> Check again
@@ -140,12 +195,23 @@ function ConnectionPanel({
         return (
           <div className="space-y-3">
             <p className="flex items-center gap-2 text-sm font-semibold text-orca-navy-900">
-              <WifiOff className="h-4 w-4 text-orca-gold-500" aria-hidden="true" /> Not connected to the ORCA VPN
+              <WifiOff className="h-4 w-4 text-orca-gold-500" aria-hidden="true" /> Can&apos;t reach the HR documents service
             </p>
             <p className="text-sm text-muted-foreground">
-              Your documents are kept on ORCA&apos;s office server ({host}), which can only be reached over the ORCA VPN
-              (WireGuard). Turn the VPN on and check again. If the VPN is on and this still appears, this computer may
-              not trust the office server&apos;s certificate yet: ask IT.
+              Can&apos;t reach the HR documents service: VPN off, or this device doesn&apos;t trust it yet. Ask IT if the VPN is on.
+            </p>
+            {retry}
+          </div>
+        );
+      case "service-error":
+        return (
+          <div className="space-y-3">
+            <p className="flex items-center gap-2 text-sm font-semibold text-orca-navy-900">
+              <ShieldAlert className="h-4 w-4 text-orca-gold-500" aria-hidden="true" /> The HR documents service had a problem
+            </p>
+            <p className="text-sm text-muted-foreground">
+              You&apos;re connected, but the service answered with an error ({connection.status}). Try again in a moment; if it
+              keeps happening, tell IT.
             </p>
             {retry}
           </div>
@@ -362,7 +428,7 @@ function DocumentRow({
             <FileText className="h-4 w-4 shrink-0 text-orca-navy-700/70" aria-hidden="true" /> {doc.filename}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {doc.uploadedAt ? `Uploaded ${new Date(doc.uploadedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}` : ""}
+            {`Uploaded ${formatDateTime(doc.uploadedAt)}`}
             {doc.sizeBytes ? ` · ${Math.max(1, Math.round(doc.sizeBytes / 1024))} KB` : ""}
           </p>
         </div>

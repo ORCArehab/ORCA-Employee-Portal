@@ -7,6 +7,8 @@
  * short-lived code passes through the browser.
  */
 
+import { serviceUrl } from "./model";
+
 /** The state the service generates: 32 random bytes, base64url, no padding. */
 export const HANDOFF_STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const HANDOFF_CODE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -17,16 +19,10 @@ export function isValidHandoffState(state: unknown): state is string {
 
 /** The service callback. `baseUrl` always comes from configuration, never from the request. */
 export function handoffCallbackUrl(baseUrl: string, code: string, state: string): string {
-  const url = new URL("/v1/auth/callback", baseUrl);
-  url.searchParams.set("code", code);
-  url.searchParams.set("state", state);
-  return url.toString();
+  return serviceUrl(baseUrl, "/v1/auth/callback", { code, state });
 }
 
 /** Where the employee page sends the browser to start signing in to the service. */
 export function signInEntryUrl(baseUrl: string, returnTo: string, via: "portal" | "admin" = "portal"): string {
-  const url = new URL("/v1/auth/sign-in", baseUrl);
-  url.searchParams.set("return_to", returnTo);
-  url.searchParams.set("via", via);
-  return url.toString();
+  return serviceUrl(baseUrl, "/v1/auth/sign-in", { return_to: returnTo, via });
 }

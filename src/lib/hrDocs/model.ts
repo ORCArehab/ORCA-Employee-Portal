@@ -29,17 +29,44 @@ export interface HrDocument {
   latestRequest: LatestRequest | null;
 }
 
-/** Normalizes a configured base URL: trims and drops trailing slashes. Only https is accepted. */
-export function resolveBaseUrl(configured: string | undefined | null): string {
-  const value = (configured ?? "").trim().replace(/\/+$/, "");
-  if (!value) return DEFAULT_HR_DOCS_URL;
+export type ServiceBase = { ok: true; baseUrl: string } | { ok: false; error: string };
+
+/**
+ * Reads the configured service address. Unset → the pilot default. A value that is set must be an
+ * https origin with no path, query, fragment or credentials (e.g. https://hr-pilot.orca.internal:8443);
+ * anything else is a configuration error, never a silent fallback to the default.
+ */
+export function parseServiceBase(configured: string | undefined | null): ServiceBase {
+  const value = (configured ?? "").trim();
+  if (!value) return { ok: true, baseUrl: DEFAULT_HR_DOCS_URL };
+  let url: URL;
   try {
-    const url = new URL(value);
-    if (url.protocol !== "https:") return DEFAULT_HR_DOCS_URL;
-    return url.origin + url.pathname.replace(/\/+$/, "");
+    url = new URL(value);
   } catch {
-    return DEFAULT_HR_DOCS_URL;
+    return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL is not a valid URL." };
   }
+  if (url.protocol !== "https:") return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must use https." };
+  if (url.username || url.password) return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must not contain credentials." };
+  if ((url.pathname !== "/" && url.pathname !== "") || url.search || url.hash) {
+    return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must be an origin only (no path, query or fragment)." };
+  }
+  return { ok: true, baseUrl: url.origin };
+}
+
+/** The one way every service URL is built: the configured origin plus an absolute path and optional query. */
+export function serviceUrl(baseUrl: string, path: string, params: Record<string, string> = {}): string {
+  if (!path.startsWith("/")) throw new Error("service paths are absolute");
+  const url = new URL(path, baseUrl);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return url.toString();
+}
+
+/** A date for display, or "—" when it is missing or unparseable. */
+export function formatDateTime(iso: string | null | undefined, options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" }): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-US", { timeZone: "America/Los_Angeles", ...options });
 }
 
 const STATUSES: readonly RequestStatus[] = ["pending", "approved", "denied", "expired"];
@@ -122,7 +149,7 @@ export function formatCountdown(seconds: number): string {
 
 /** The direct view URL on the private service. Opened as a top-level tab, never proxied. */
 export function viewUrl(baseUrl: string, grantId: string): string {
-  return `${baseUrl}/v1/grants/${encodeURIComponent(grantId)}/view`;
+  return serviceUrl(baseUrl, `/v1/grants/${encodeURIComponent(grantId)}/view`);
 }
 
 /** Client-side checks before an upload. The service checks the PDF magic bytes and size again. */
@@ -139,6 +166,7 @@ export type Connection =
   | { kind: "checking" }
   | { kind: "unreachable" }
   | { kind: "refused" }
+  | { kind: "service-error"; status: number }
   | { kind: "signed-out" }
   | { kind: "deactivated" }
   | { kind: "ready"; displayName: string | null; csrfToken: string | null };
@@ -149,6 +177,7 @@ export function errorMessage(status: number, body: unknown): string {
   if (status === 413 || code === "too_large") return "That file is over the 10 MB limit.";
   if (status === 415 || code === "not_pdf") return "That file isn't a PDF. Only PDF files can be uploaded.";
   if (status === 401 || code === "not_signed_in") return "Your HR documents sign-in has ended. Sign in again.";
+  if (code === "csrf") return "Your HR documents sign-in needs refreshing. Sign in again.";
   if (status === 403) return "You aren't allowed to do that.";
   if (status === 404) return "That item wasn't found.";
   return "Something went wrong on the HR documents service. Please try again.";
@@ -164,5 +193,7 @@ export function connectionFromProbe(status: number | null, body: unknown): Conne
     if (b.active === false) return { kind: "deactivated" };
     return { kind: "ready", displayName: str(b.display_name) ?? str(b.email), csrfToken: str(b.csrf_token) };
   }
-  return { kind: "unreachable" };
+  // Any other answer (5xx, or an unexpected 4xx) means the service is up but misbehaving: say so,
+  // rather than blaming the VPN.
+  return { kind: "service-error", status };
 }

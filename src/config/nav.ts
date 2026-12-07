@@ -25,7 +25,7 @@ export const primaryNav: NavItem[] = [
   { id: "shared-drive", label: "Shared Drive", href: "/shared-drive", icon: HardDrive },
   // HR documents pilot: every active employee, only where the pilot is switched on (VPN-only service).
   ...(isHrDocsEnabled()
-    ? [{ id: "hr-documents", label: "HR Documents", href: "/hr-documents", icon: FileLock2 } satisfies NavItem]
+    ? [{ id: "hr-documents", label: "HR Documents", href: "/hr-documents", icon: FileLock2, activeOnly: true } satisfies NavItem]
     : []),
   { id: "forms", label: "Forms", href: "/forms", icon: ClipboardList },
   { id: "facilities", label: "Facilities", href: "/facilities", icon: MapPin },

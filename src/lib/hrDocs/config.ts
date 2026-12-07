@@ -1,4 +1,4 @@
-import { resolveBaseUrl } from "./model";
+import { parseServiceBase, type ServiceBase } from "./model";
 
 /**
  * The HR documents pilot is off unless NEXT_PUBLIC_HR_DOCS_ENABLED=true, so the nav item and page
@@ -9,6 +9,9 @@ export function isHrDocsEnabled(): boolean {
   return process.env.NEXT_PUBLIC_HR_DOCS_ENABLED === "true";
 }
 
-export function hrDocsBaseUrl(): string {
-  return resolveBaseUrl(process.env.NEXT_PUBLIC_HR_DOCS_URL);
+/** The service's address, or a configuration error (logged) when NEXT_PUBLIC_HR_DOCS_URL is set but invalid. */
+export function hrDocsServiceBase(): ServiceBase {
+  const base = parseServiceBase(process.env.NEXT_PUBLIC_HR_DOCS_URL);
+  if (!base.ok) console.error(`[hr-documents] configuration error: ${base.error}`);
+  return base;
 }

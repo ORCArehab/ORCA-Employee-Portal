@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { HANDOFF_CODE_PATTERN, handoffCallbackUrl, isValidHandoffState } from "@/lib/hrDocs/handoff";
-import { isHrDocsEnabled } from "@/lib/hrDocs/config";
-import { resolveBaseUrl } from "@/lib/hrDocs/model";
+import { hrDocsServiceBase, isHrDocsEnabled } from "@/lib/hrDocs/config";
 import { OrcaApiError, orcaApiRequestAsUser } from "@/lib/orcaApi";
 
 /**
@@ -22,6 +21,10 @@ function redirect(url: string | URL) {
 export async function GET(request: NextRequest) {
   // The pilot is off: this route doesn't exist (and never asks the ORCA API for anything).
   if (!isHrDocsEnabled()) return new NextResponse("Not found", { status: 404, headers: NO_STORE });
+  // A set-but-invalid service address is a visible configuration error, never a fallback.
+  const base = hrDocsServiceBase();
+  if (!base.ok) return new NextResponse("HR documents isn't configured correctly. Tell IT.", { status: 503, headers: NO_STORE });
+
   const state = request.nextUrl.searchParams.get("state");
   const page = new URL("/hr-documents", request.nextUrl.origin);
   if (!isValidHandoffState(state)) {
@@ -54,5 +57,5 @@ export async function GET(request: NextRequest) {
     return redirect(page);
   }
 
-  return redirect(handoffCallbackUrl(resolveBaseUrl(process.env.NEXT_PUBLIC_HR_DOCS_URL), code, state));
+  return redirect(handoffCallbackUrl(base.baseUrl, code, state));
 }
