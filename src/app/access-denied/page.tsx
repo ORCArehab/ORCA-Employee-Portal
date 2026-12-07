@@ -2,12 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { ShieldAlert } from "lucide-react";
+import { pilotGate } from "@/lib/pilotSignIn";
 
 export const metadata: Metadata = { title: "Access Denied" };
 
-function messageForError(error: string | undefined): string {
+function messageForError(error: string | undefined, pilotEnabled: boolean): string {
   if (error === "AccessDenied") {
     return "Your Google account isn't part of the ORCA Rehab organization, so it can't access this portal. If this seems wrong, contact IT.";
+  }
+  // Only meaningful where HR docs pilot sign-in exists (local, synthetic accounts).
+  if (error === "CredentialsSignin" && pilotEnabled) {
+    return "Pilot sign-in refused: that isn't an active synthetic pilot account, or the pilot ORCA API couldn't be reached.";
   }
   if (error === "AccountDisabled") {
     return "Your ORCA Rehab portal access has been turned off. If this seems wrong, contact IT.";
@@ -46,7 +51,7 @@ export default async function AccessDeniedPage({
           Access Denied
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {messageForError(error)}
+          {messageForError(error, pilotGate().enabled)}
         </p>
 
         <Link

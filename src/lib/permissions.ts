@@ -1,4 +1,4 @@
-import type { PortalApp, PortalResource } from "@/types/portal";
+import type { NavItem, PortalApp, PortalResource } from "@/types/portal";
 import type { OrcaUser, PortalRole } from "@/types/user";
 import { portalApps } from "@/config/apps";
 import { portalResources } from "@/config/resources";
@@ -38,6 +38,12 @@ export function canManageApplicants(user: OrcaUser | null | undefined): boolean 
  */
 export function canManageHrMessages(user: OrcaUser | null | undefined): boolean {
   return hasRole(user, "HR_LEAD");
+}
+
+/** Whether a sidebar link shows for `user`: its roles (if any), and active accounts only where marked. */
+export function isNavItemVisible(user: OrcaUser | null | undefined, item: Pick<NavItem, "allowedRoles" | "activeOnly">): boolean {
+  if (item.activeOnly && !isActiveUser(user)) return false;
+  return !item.allowedRoles || hasRole(user, ...item.allowedRoles);
 }
 
 /**

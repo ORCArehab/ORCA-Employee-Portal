@@ -31,7 +31,8 @@ export default auth((req) => {
 
   if (!req.auth) {
     const signInUrl = new URL("/sign-in", req.nextUrl.origin);
-    signInUrl.searchParams.set("callbackUrl", pathname);
+    // Keep the query too, so a sign-in that interrupts e.g. /hr-documents/handoff?state=… resumes it.
+    signInUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
     return NextResponse.redirect(signInUrl);
   }
 

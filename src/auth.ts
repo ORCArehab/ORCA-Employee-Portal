@@ -1,10 +1,13 @@
 import "server-only";
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
+import Credentials from "next-auth/providers/credentials";
 import type { GoogleProfile } from "next-auth/providers/google";
 import { isVerifiedOrcaWorkspaceAccount, getAllowedGoogleDomain } from "@/lib/authorization";
 import { userRepository, type SignInOutcome } from "@/lib/userRepository";
 import type { OrcaUser } from "@/types/user";
+import { pilotGate, signInWithPilot } from "@/lib/pilotSignIn";
+import { PILOT_PROVIDER_ID } from "@/lib/pilotSignInGate";
 
 const allowedDomain = getAllowedGoogleDomain();
 
@@ -29,6 +32,29 @@ const SIGN_IN_ERRORS: Record<Extract<SignInOutcome, { ok: false }>["reason"], st
  * WeakMap keyed on it needs no cleanup.
  */
 const pendingSignIns = new WeakMap<object, Extract<SignInOutcome, { ok: true }>>();
+
+/**
+ * HR docs PILOT sign-in (synthetic @hrpilot.test people against the pilot Backend API on this Mac).
+ * Registered only when pilotGate() passes: never in a production build, never without
+ * HRDOCS_PILOT_SIGNIN=true, never against a non-loopback API. See src/lib/pilotSignInGate.ts.
+ */
+const pilotOutcomes = new WeakMap<object, Extract<SignInOutcome, { ok: true }>>();
+const pilotProviders = pilotGate().enabled
+  ? [
+      Credentials({
+        id: PILOT_PROVIDER_ID,
+        name: "HR docs pilot (synthetic accounts)",
+        credentials: { email: { label: "Pilot email", type: "email" } },
+        async authorize(credentials) {
+          const outcome = await signInWithPilot(credentials?.email);
+          if (!outcome.ok) return null;
+          const user = { id: outcome.user.id, email: outcome.user.email, name: outcome.user.name };
+          pilotOutcomes.set(user, outcome);
+          return user;
+        },
+      }),
+    ]
+  : [];
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   // Lets Auth.js trust the incoming Host header to build callback/redirect
@@ -58,6 +84,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         },
       },
     }),
+    ...pilotProviders,
   ],
   session: {
     strategy: "jwt",
@@ -73,7 +100,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     error: "/access-denied",
   },
   callbacks: {
-    async signIn({ profile, account }) {
+    async signIn({ profile, account, user }) {
+      if (account?.provider === PILOT_PROVIDER_ID) {
+        // Re-checked here, not only when the provider was registered.
+        const outcome = pilotGate().enabled ? pilotOutcomes.get(user) : undefined;
+        if (!outcome) return false;
+        pendingSignIns.set(account, outcome);
+        return true;
+      }
       const googleProfile = profile as GoogleProfile | undefined;
       const allowed = isVerifiedOrcaWorkspaceAccount({
         email: googleProfile?.email,

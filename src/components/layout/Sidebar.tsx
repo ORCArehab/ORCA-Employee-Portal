@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { LogOut, Settings, UserCircle } from "lucide-react";
 import { primaryNav } from "@/config/nav";
-import { hasRole } from "@/lib/permissions";
+import { isNavItemVisible } from "@/lib/permissions";
 import type { OrcaUser, PortalRole } from "@/types/user";
 
 const ROLE_LABELS: Record<PortalRole, string> = {
@@ -46,7 +46,7 @@ export function Sidebar({
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
         {primaryNav
-          .filter((item) => !item.allowedRoles || hasRole(user, ...item.allowedRoles))
+          .filter((item) => isNavItemVisible(user, item))
           .map((item) => {
           const isActive =
             item.href === "/"
