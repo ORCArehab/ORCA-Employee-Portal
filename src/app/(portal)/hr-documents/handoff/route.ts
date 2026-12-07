@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { HANDOFF_CODE_PATTERN, handoffCallbackUrl, isValidHandoffState } from "@/lib/hrDocs/handoff";
+import { isHrDocsEnabled } from "@/lib/hrDocs/config";
 import { resolveBaseUrl } from "@/lib/hrDocs/model";
 import { OrcaApiError, orcaApiRequestAsUser } from "@/lib/orcaApi";
 
@@ -19,6 +20,8 @@ function redirect(url: string | URL) {
 }
 
 export async function GET(request: NextRequest) {
+  // The pilot is off: this route doesn't exist (and never asks the ORCA API for anything).
+  if (!isHrDocsEnabled()) return new NextResponse("Not found", { status: 404, headers: NO_STORE });
   const state = request.nextUrl.searchParams.get("state");
   const page = new URL("/hr-documents", request.nextUrl.origin);
   if (!isValidHandoffState(state)) {
