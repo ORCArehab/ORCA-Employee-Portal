@@ -42,6 +42,18 @@ describe("GET /hr-documents/handoff", () => {
     expect(getCurrentUser).not.toHaveBeenCalled();
   });
 
+  it("is a 503 in production when NEXT_PUBLIC_HR_DOCS_URL is unset, and never calls the API", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_HR_DOCS_URL", "");
+    expect((await call(STATE)).status).toBe(503);
+    expect(orcaApiRequestAsUser).not.toHaveBeenCalled();
+    vi.stubEnv("NEXT_PUBLIC_HR_DOCS_URL", "https://hrdocs.orcarehab.com:8443");
+    orcaApiRequestAsUser.mockResolvedValue({ code: CODE, expiresAt: "2026-12-02T12:01:00Z" });
+    expect((await call(STATE)).headers.get("location")).toBe(`https://hrdocs.orcarehab.com:8443/v1/auth/callback?code=${CODE}&state=${STATE}`);
+    quiet.mockRestore();
+  });
+
   it("asks the API for a code bound to the state and 303s to the fixed service callback", async () => {
     orcaApiRequestAsUser.mockResolvedValue({ code: CODE, expiresAt: "2026-12-02T12:01:00Z" });
     const res = await call(STATE);

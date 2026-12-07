@@ -11,7 +11,7 @@ export function isHrDocsEnabled(): boolean {
 
 /** The service's address, or a configuration error (logged) when NEXT_PUBLIC_HR_DOCS_URL is set but invalid. */
 export function hrDocsServiceBase(): ServiceBase {
-  const base = parseServiceBase(process.env.NEXT_PUBLIC_HR_DOCS_URL);
+  const base = parseServiceBase(process.env.NEXT_PUBLIC_HR_DOCS_URL, { production: process.env.NODE_ENV === "production" });
   if (!base.ok) console.error(`[hr-documents] configuration error: ${base.error}`);
   return base;
 }

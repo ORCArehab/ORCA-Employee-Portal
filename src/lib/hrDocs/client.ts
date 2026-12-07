@@ -1,6 +1,6 @@
 /**
  * Browser-only client for the private `orca-hr-docs` service. Every request goes straight from the
- * employee's browser to the service's own origin (hr-pilot.orca.internal over the VPN) with the
+ * employee's browser to the service's own origin (NEXT_PUBLIC_HR_DOCS_URL, over the VPN) with the
  * service's session cookie. Nothing passes through the portal's server, Vercel, or the ORCA Backend
  * API, and the portal never sees the document bytes or the service's session.
  */

@@ -6,7 +6,7 @@
  * to it directly; nothing here goes through the portal's server, Vercel, or the ORCA Backend API.
  */
 
-/** Default base URL of the private service. Override with NEXT_PUBLIC_HR_DOCS_URL. */
+/** The pilot service, used only outside production when NEXT_PUBLIC_HR_DOCS_URL is unset. */
 export const DEFAULT_HR_DOCS_URL = "https://hr-pilot.orca.internal:8443";
 
 /** Biggest upload the page will try to send. The service enforces its own cap too. */
@@ -32,13 +32,18 @@ export interface HrDocument {
 export type ServiceBase = { ok: true; baseUrl: string } | { ok: false; error: string };
 
 /**
- * Reads the configured service address. Unset → the pilot default. A value that is set must be an
- * https origin with no path, query, fragment or credentials (e.g. https://hr-pilot.orca.internal:8443);
- * anything else is a configuration error, never a silent fallback to the default.
+ * Reads the configured service address (NEXT_PUBLIC_HR_DOCS_URL; production:
+ * https://hrdocs.orcarehab.com:8443). Unset → the pilot default, but only outside production: a
+ * production build never falls back to the pilot host, and an unset value is a configuration error.
+ * A value that is set must be an https origin with no path, query, fragment or credentials; anything
+ * else is a configuration error, never a silent fallback.
  */
-export function parseServiceBase(configured: string | undefined | null): ServiceBase {
+export function parseServiceBase(configured: string | undefined | null, { production = false }: { production?: boolean } = {}): ServiceBase {
   const value = (configured ?? "").trim();
-  if (!value) return { ok: true, baseUrl: DEFAULT_HR_DOCS_URL };
+  if (!value) {
+    if (production) return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must be set in production." };
+    return { ok: true, baseUrl: DEFAULT_HR_DOCS_URL };
+  }
   let url: URL;
   try {
     url = new URL(value);

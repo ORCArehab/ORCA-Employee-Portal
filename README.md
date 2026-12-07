@@ -234,9 +234,11 @@ to a staff record yet sees a note saying so. Links are made in ORCA Admin.
 
 **HR Documents** (`/hr-documents`) lets an employee upload a license (PDF) and view it later, once HR
 approves. It appears in the sidebar for every active employee only when `NEXT_PUBLIC_HR_DOCS_ENABLED=true`
-(local pilot). The documents live on a private service, `orca-hr-docs`, on ORCA's office server at
-`https://hr-pilot.orca.internal:8443` (`NEXT_PUBLIC_HR_DOCS_URL`), reachable **only over the ORCA
-WireGuard VPN**. That service is not the ORCA Backend API.
+The documents live on a private service, `orca-hr-docs`, on ORCA's office server, reachable **only over
+the ORCA WireGuard VPN**. That service is not the ORCA Backend API. Its address is
+`NEXT_PUBLIC_HR_DOCS_URL`: `https://hrdocs.orcarehab.com:8443` in production, where it must be set (a
+production build never falls back to the pilot host; unset shows a configuration error). In local
+development only, unset falls back to the pilot service, `https://hr-pilot.orca.internal:8443`.
 
 - **The browser talks to the service directly** (`src/lib/hrDocs/client.ts`, `fetch` with the service's
   own cookie). Uploads, the list, access requests and views never pass through this app's server, Vercel
@@ -253,8 +255,12 @@ WireGuard VPN**. That service is not the ORCA Backend API.
   `POST /dev/identity/sessions` returns a normal user token, so roles, refresh and the handoff run
   unchanged. Every condition is checked in `src/lib/pilotSignInGate.ts` (tests alongside), and
   `next.config.ts` fails a production build or start with the flag set.
-- **Browser:** the service's session cookie is `SameSite=None`, and calls from `localhost` are
-  cross-site, so this pilot works in Chrome. Safari and Firefox block those cookies.
+- **Cookies:** in production the portal (`portal.orcarehab.com`) and the service
+  (`hrdocs.orcarehab.com`) are same-site, so the service's `SameSite=Lax` session cookie rides on
+  `fetch(..., { credentials: "include" })` in every browser; nothing here relies on third-party
+  cookies. (Calls are still cross-origin, so the service must allow the portal's origin in CORS.)
+  Local development from `localhost` against the pilot service is cross-site, so it only works while
+  that service sends `SameSite=None`.
 
 ## Directory and Facilities
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHrDocsClient } from "./client";
 import { handoffCallbackUrl, isValidHandoffState, signInEntryUrl } from "./handoff";
 import {
@@ -23,6 +23,30 @@ describe("HR documents: service address", () => {
     expect(parseServiceBase("  ")).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
     expect(parseServiceBase("https://hr-pilot.orca.internal:8443/")).toEqual({ ok: true, baseUrl: "https://hr-pilot.orca.internal:8443" });
     expect(parseServiceBase("https://other.example.test")).toEqual({ ok: true, baseUrl: "https://other.example.test" });
+  });
+
+  it("never falls back to the pilot host in production", () => {
+    expect(parseServiceBase(undefined, { production: true })).toEqual({ ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must be set in production." });
+    expect(parseServiceBase("  ", { production: true }).ok).toBe(false);
+    expect(parseServiceBase("https://hrdocs.orcarehab.com:8443", { production: true })).toEqual({ ok: true, baseUrl: "https://hrdocs.orcarehab.com:8443" });
+    expect(parseServiceBase("http://hrdocs.orcarehab.com:8443", { production: true }).ok).toBe(false);
+    expect(parseServiceBase(undefined, { production: false })).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
+  });
+
+  it("reads NODE_ENV for the production rule (config error on the page and in the handoff route)", async () => {
+    const { hrDocsServiceBase } = await import("./config");
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_HR_DOCS_URL", "");
+    expect(hrDocsServiceBase().ok).toBe(false);
+    expect(quiet).toHaveBeenCalled();
+    vi.stubEnv("NEXT_PUBLIC_HR_DOCS_URL", "https://hrdocs.orcarehab.com:8443");
+    expect(hrDocsServiceBase()).toEqual({ ok: true, baseUrl: "https://hrdocs.orcarehab.com:8443" });
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_HR_DOCS_URL", "");
+    expect(hrDocsServiceBase()).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
+    vi.unstubAllEnvs();
+    quiet.mockRestore();
   });
 
   it("treats a set-but-invalid address as a configuration error, never a fallback", () => {
