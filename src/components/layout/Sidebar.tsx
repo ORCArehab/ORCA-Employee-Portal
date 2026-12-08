@@ -49,15 +49,18 @@ export function Sidebar({
           .filter((item) => isNavItemVisible(user, item))
           .map((item) => {
           const isActive =
-            item.href === "/"
+            !item.external &&
+            (item.href === "/"
               ? pathname === "/"
-              : pathname === item.href || pathname.startsWith(`${item.href}/`);
+              : pathname === item.href || pathname.startsWith(`${item.href}/`));
           const Icon = item.icon;
+          const LinkTag = item.external ? "a" : Link;
 
           return (
-            <Link
+            <LinkTag
               key={item.id}
               href={item.href}
+              {...(item.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
               onClick={onNavigate}
               aria-current={isActive ? "page" : undefined}
               className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
@@ -73,7 +76,7 @@ export function Sidebar({
                 aria-hidden="true"
               />
               {item.label}
-            </Link>
+            </LinkTag>
           );
         })}
       </nav>

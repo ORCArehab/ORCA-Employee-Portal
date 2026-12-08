@@ -12,9 +12,11 @@ import {
   HardDrive,
   MessageSquareWarning,
   FileLock2,
+  Activity,
 } from "lucide-react";
 import type { NavItem } from "@/types/portal";
 import { isHrDocsEnabled } from "@/lib/hrDocs/config";
+import { OPERATIONS_APP_URL } from "@/config/apps";
 
 export const primaryNav: NavItem[] = [
   { id: "dashboard", label: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -37,6 +39,15 @@ export const primaryNav: NavItem[] = [
     href: "/hr/applicants",
     icon: UserSearch,
     allowedRoles: ["HR", "ADMIN"],
+  },
+  {
+    // ORCA Admin, the same app as the Operations card on Apps; it checks access itself.
+    id: "operations",
+    label: "Operations",
+    href: OPERATIONS_APP_URL,
+    icon: Activity,
+    allowedRoles: ["ADMIN", "HR", "HIM"],
+    external: true,
   },
   {
     id: "hr-messages",

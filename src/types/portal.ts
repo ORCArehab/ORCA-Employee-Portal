@@ -93,6 +93,8 @@ export interface NavItem {
   allowedRoles?: PortalRole[];
   /** Hidden from inactive accounts (the shell can still render for them). */
   activeOnly?: boolean;
+  /** Another ORCA app (absolute URL): opens in a new tab, never shown as the current page. */
+  external?: boolean;
 }
 
 export interface Announcement {

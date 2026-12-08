@@ -40,8 +40,8 @@ import type { PortalApp } from "@/types/portal";
  * login URL, so it goes through Google's account chooser with a
  * `continue` back to Meet.
  */
-/** ORCA Admin (Operations). Its Vercel address until admin.orcarehab.com has a DNS record. */
-export const OPERATIONS_APP_URL = "https://orca-admin-dun.vercel.app";
+/** ORCA Admin (Operations). */
+export const OPERATIONS_APP_URL = "https://admin.orcarehab.com";
 
 export const portalApps: PortalApp[] = [
   {

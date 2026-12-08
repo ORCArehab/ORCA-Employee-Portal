@@ -31,8 +31,8 @@ export default async function HrDocumentsPage({ searchParams }: PageProps<"/hr-d
         <h1 className="font-serif text-2xl font-semibold text-orca-navy-900 sm:text-3xl">HR Documents</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Your licenses, kept on ORCA&apos;s office server rather than in the cloud. Upload a PDF here. To view one, request
-          access; once HR approves it with their security key you can open it for 5 minutes. Pilot: available only on
-          the ORCA VPN.
+          access; once HR approves it with their security key you can open it for 5 minutes. Available only on the
+          ORCA VPN.
         </p>
         <BrandAccent className="mt-4" />
       </header>
